@@ -92,6 +92,44 @@ const calendarOptions = {
         })
     },
 
+    eventDidMount(info) {
+        const {
+            roomKey,
+            recipient,
+            owner,
+            isRecurring,
+            reservationType,
+        } = info.event.extendedProps
+        const isRecurringEvent = isRecurring || reservationType === 'Período continuo'
+
+        if (isRecurringEvent) {
+            const indicator = document.createElement('span')
+            indicator.className = 'fc-recurring-indicator'
+            indicator.setAttribute('aria-hidden', 'true')
+            indicator.innerHTML = '<svg viewBox="0 0 16 16" focusable="false"><path d="M2 8a6 6 0 0 1 10.24-4.24L14 5.5M14 2.5v3h-3"/><path d="M14 8a6 6 0 0 1-10.24 4.24L2 10.5M2 13.5v-3h3"/></svg>'
+            info.el.classList.add('fc-recurring-event')
+            info.el.appendChild(indicator)
+        }
+
+        if (!roomKey) {
+            return
+        }
+
+        const details = []
+        if (recipient) {
+            details.push(`Para: ${recipient}`)
+        } else if (owner) {
+            details.push(`Reservado por: ${owner}`)
+        }
+        if (details.length === 0) {
+            return
+        }
+
+        const tooltip = details.join('\n')
+        info.el.title = tooltip
+        info.el.setAttribute('aria-label', `${info.event.title}. ${details.join('. ')}`)
+    },
+
     datesSet(info) {
         emit('date-change', {
             title: info.view.title,
@@ -109,7 +147,8 @@ const calendarOptions = {
                 info.end.toISOString()
             )
 
-            successCallback(events.filter((event) => props.selectedRoomKeys.includes(event.roomKey)))
+            successCallback(events.filter((event) =>
+                event.isImported || props.selectedRoomKeys.includes(event.roomKey)))
         } catch (error) {
             console.error(error)
             failureCallback(error)
@@ -148,5 +187,42 @@ defineExpose({
 
 .fc .fc-timegrid-col-events {
     margin: 0 !important;
+}
+
+.fc .fc-recurring-event .fc-event-main {
+    padding-inline-end: 1.25em;
+}
+
+.fc .fc-daygrid-event.fc-recurring-event {
+    position: relative;
+}
+
+.fc .fc-recurring-indicator {
+    position: absolute;
+    z-index: 1;
+    top: 2px;
+    right: 3px;
+    display: grid;
+    width: 12px;
+    height: 12px;
+    place-items: center;
+    color: currentColor;
+    pointer-events: none;
+}
+
+.fc .fc-recurring-indicator svg {
+    display: block;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+}
+
+.fc .fc-timeGridWeek-view .fc-timegrid-event,
+.fc .fc-timeGridDay-view .fc-timegrid-event {
+    margin-inline-end: 0 !important;
 }
 </style>

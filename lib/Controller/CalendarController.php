@@ -13,6 +13,7 @@ use OCA\DAV\CalDAV\Auth\CustomPrincipalPlugin;
 use OCA\DAV\CalDAV\EmbeddedCalDavServer;
 use OCA\Reservas\AppInfo\Application;
 use OCA\Reservas\AccessService;
+use OCA\Reservas\Service\CalendarFeedService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -49,6 +50,7 @@ class CalendarController extends Controller
         private INotificationManager $notificationManager,
         private LoggerInterface $logger,
         private AccessService $accessService,
+        private CalendarFeedService $calendarFeedService,
     ) {
         parent::__construct($appName, $request);
     }
@@ -266,6 +268,11 @@ class CalendarController extends Controller
             }
         }
 
+        foreach ($this->calendarFeedService->getEvents($from, $to) as $importedEvent) {
+            $event = $importedEvent['event'];
+            $eventsById[$event['id']] = $event;
+        }
+
         return new JSONResponse(['events' => array_values($eventsById)]);
     }
 
@@ -416,7 +423,7 @@ class CalendarController extends Controller
                 ]);
 */
                 return new JSONResponse([
-                    'error' => 'El espacio ya tiene una reserva que se superpone con ese intervalo.',
+                    'error' => 'El espacio ya tiene un evento que se superpone con ese intervalo.',
                     'conflicts' => array_map(static fn (array $conflict): array => [
                         'subject' => $conflict['subject'],
                         'owner' => $conflict['owner'],
@@ -663,7 +670,7 @@ class CalendarController extends Controller
             );
             if ($conflicts !== []) {
                 return new JSONResponse([
-                    'error' => 'El espacio ya tiene una reserva que se superpone con ese intervalo.',
+                    'error' => 'El espacio ya tiene un evento que se superpone con ese intervalo.',
                     'conflicts' => array_map(static fn (array $conflict): array => [
                         'subject' => $conflict['subject'],
                         'owner' => $conflict['owner'],
@@ -1330,6 +1337,9 @@ $date = new DateTimeImmutable();
         ));
 */
         $eventosEnSala = $this->getRoomEvents($principal, $start, $end);
+        foreach ($this->calendarFeedService->getEvents($start, $end) as $importedEvent) {
+            $eventosEnSala[] = $importedEvent['conflict'];
+        }
 /*
         error_log("eventos " . print_r($eventosEnSala, true));
 

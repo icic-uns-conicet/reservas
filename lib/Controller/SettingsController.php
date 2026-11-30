@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Reservas\Controller;
 
 use OCA\Reservas\AppInfo\Application;
+use OCA\Reservas\Service\CalendarFeedService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
@@ -20,7 +21,8 @@ class SettingsController extends Controller
         IRequest $request,
         private IConfig $config,
         private IGroupManager $groupManager,
-        private LoggerInterface $logger,    
+        private LoggerInterface $logger,
+        private CalendarFeedService $calendarFeedService,
     ) {
         parent::__construct($appName, $request);
     }
@@ -30,7 +32,15 @@ class SettingsController extends Controller
         ?array $applicationGroups = null,
         string $recurringGroup = '',
         string $applicationGroup = '',
+        string $calendarFeedAction = '',
+        string $feedId = '',
+        string $url = '',
+        string $name = '',
     ): JSONResponse {
+        if ($calendarFeedAction !== '') {
+            return $this->handleCalendarFeedAction($calendarFeedAction, $feedId, $url, $name);
+        }
+
         $this->logger->debug(
           'Reservas: ingreso al metodo save',
             ['app' => 'reservas']
@@ -61,6 +71,44 @@ class SettingsController extends Controller
         string $applicationGroup = '',
     ): JSONResponse {
         return $this->save(null, null, $recurringGroup, $applicationGroup);
+    }
+
+    private function handleCalendarFeedAction(
+        string $action,
+        string $feedId,
+        string $url,
+        string $name,
+    ): JSONResponse {
+        try {
+            if ($action === 'add') {
+                return new JSONResponse(
+                    ['feed' => $this->calendarFeedService->addFeed($url, $name)],
+                    Http::STATUS_CREATED,
+                );
+            }
+            if ($action === 'sync') {
+                $feed = $this->calendarFeedService->syncFeed($feedId);
+                if ($feed === null) {
+                    return new JSONResponse(['error' => 'No se encontró el calendario importado.'], Http::STATUS_NOT_FOUND);
+                }
+
+                return new JSONResponse(['feed' => $feed]);
+            }
+            if ($action === 'delete') {
+                if (!$this->calendarFeedService->deleteFeed($feedId)) {
+                    return new JSONResponse(['error' => 'No se encontró el calendario importado.'], Http::STATUS_NOT_FOUND);
+                }
+
+                return new JSONResponse(['success' => true]);
+            }
+        } catch (\InvalidArgumentException $exception) {
+            return new JSONResponse(['error' => $exception->getMessage()], Http::STATUS_BAD_REQUEST);
+        } catch (\RuntimeException $exception) {
+            $this->logger->warning('Could not process external calendar action', ['exception' => $exception]);
+            return new JSONResponse(['error' => $exception->getMessage()], Http::STATUS_BAD_GATEWAY);
+        }
+
+        return new JSONResponse(['error' => 'La operación solicitada no es válida.'], Http::STATUS_BAD_REQUEST);
     }
 
     /**

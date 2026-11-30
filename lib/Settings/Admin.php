@@ -6,6 +6,7 @@ namespace OCA\Reservas\Settings;
 
 use OCA\Reservas\AppInfo\Application;
 use OCA\Reservas\AccessService;
+use OCA\Reservas\Service\CalendarFeedService;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IGroupManager;
 use OCP\Settings\ISettings;
@@ -15,6 +16,7 @@ class Admin implements ISettings
     public function __construct(
         private IGroupManager $groupManager,
         private AccessService $accessService,
+        private CalendarFeedService $calendarFeedService,
     ) {
     }
 
@@ -38,6 +40,7 @@ class Admin implements ISettings
                 'groups' => $groups,
                 'recurringGroups' => $this->accessService->getConfiguredGroups('recurring_group'),
                 'applicationGroups' => $this->accessService->getConfiguredGroups('application_group'),
+                'calendarFeeds' => $this->calendarFeedService->listFeeds(),
             ],
         );
     }

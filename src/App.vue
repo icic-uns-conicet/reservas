@@ -49,7 +49,7 @@
                     type="button"
                     aria-label="Actualizar calendarios"
                     title="Actualizar calendarios"
-                    @click="loadCalendars"
+                    @click="refreshCalendars"
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M20 7v5h-5M4 17v-5h5" />
@@ -156,14 +156,6 @@
                                     </button>
                                 </div>
                             </div>
-                            <button
-                                class="reserve-button availability-room-book-button"
-                                type="button"
-                                :disabled="!getSelectedAvailabilitySlot(room.key)"
-                                @click="reserveAvailableSlot(getSelectedAvailabilitySlot(room.key))"
-                            >
-                                Reservar en {{ room.name }}
-                            </button>
                         </article>
                     </div>
                     <button
@@ -176,6 +168,16 @@
                     </button>
                 </div>
                 <div class="modal-actions">
+                    <button
+                        class="reserve-button availability-submit-button"
+                        type="button"
+                        :disabled="!selectedAvailabilitySlot"
+                        @click="reserveAvailableSlot(selectedAvailabilitySlot)"
+                    >
+                        {{ selectedAvailabilitySlot
+                            ? `Reservar en ${selectedAvailabilitySlot.roomName}`
+                            : 'Reservar' }}
+                    </button>
                     <button class="secondary-button" type="button" @click="closeAvailabilitySearch">
                         Cerrar
                     </button>
@@ -268,9 +270,23 @@
         </main>
 
         <div v-if="reservationOpen" class="modal-backdrop" @click.self="closeReservation">
-            <section class="reservation-modal" role="dialog" aria-modal="true" aria-labelledby="reservation-title">
+            <section
+                class="reservation-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="reservation-title"
+                :style="{
+                    transform: 'translate(' + reservationModalPosition.x + 'px, '
+                        + reservationModalPosition.y + 'px)',
+                }"
+            >
                 <button class="modal-close" type="button" aria-label="Cerrar" @click="closeReservation">×</button>
-                <h2 id="reservation-title">
+                <h2
+                    id="reservation-title"
+                    class="reservation-drag-handle"
+                    title="Arrastra para mover la ventana"
+                    @mousedown="startReservationDrag"
+                >
                     {{ editingReservation
                         ? (editingReservation.isRoomReservation ? 'Editar reserva' : 'Editar evento')
                         : 'Reservar un espacio' }}
@@ -279,8 +295,11 @@
                     <p v-if="rooms.length === 0 && !editingReservation" class="form-error" role="alert">
                         No hay espacios configurados. Pide a un administrador que configure salas en Calendar Resource Management.
                     </p>
-                    <label v-if="!editingReservation || editingReservation.isRoomReservation">
-                        Espacio
+                    <label
+                        v-if="!editingReservation || editingReservation.isRoomReservation"
+                        class="reservation-field-row"
+                    >
+                        <span class="reservation-field-label">Espacio</span>
                         <select v-model="reservation.roomKey" required :disabled="Boolean(editingReservation)">
                             <option disabled value="">Selecciona un espacio</option>
                             <option v-for="room in rooms" :key="room.key" :value="room.key">
@@ -288,12 +307,29 @@
                             </option>
                         </select>
                     </label>
-                    <label>
-                        {{ editingReservation && !editingReservation.isRoomReservation ? 'Título' : 'Materia' }}
-                        <input v-model.trim="reservation.subject" maxlength="255" required>
+                    <label class="reservation-field-row">
+                        <span class="reservation-field-label">
+                            {{ editingReservation && !editingReservation.isRoomReservation ? 'Título' : 'Materia' }}
+                        </span>
+                        <input
+                            v-model.trim="reservation.subject"
+                            list="reservation-subject-history"
+                            maxlength="255"
+                            required
+                        >
                     </label>
-                    <label v-if="canCreateRecurring && !editingReservation">
-                        Reservar para
+                    <datalist id="reservation-subject-history">
+                        <option
+                            v-for="subject in previousReservationSubjects"
+                            :key="subject"
+                            :value="subject"
+                        ></option>
+                    </datalist>
+                    <label
+                        v-if="canCreateRecurring && !editingReservation"
+                        class="reservation-field-row"
+                    >
+                        <span class="reservation-field-label">Reservar para</span>
                         <select v-model="reservation.forUser">
                             <option value="">Yo mismo/a</option>
                             <option
@@ -318,8 +354,9 @@
                     <label
                         v-if="(!editingReservation || editingReservation.isRoomReservation)
                             && canCreateRecurring"
+                        class="reservation-field-row"
                     >
-                        Tipo de reserva
+                        <span class="reservation-field-label">Tipo de reserva</span>
                         <select v-model="reservation.reservationType" required @change="updateReservationType">
                             <option value="punctual">Puntual</option>
                             <option value="continuous">Semanal</option>
@@ -340,8 +377,8 @@
                             <input v-model="reservation.allDay" type="checkbox">
                             Todo el día
                         </label>
-                        <label v-if="!reservation.allDay">
-                            Hora
+                        <label v-if="!reservation.allDay" class="reservation-field-row">
+                            <span class="reservation-field-label">Hora</span>
                             <input
                                 v-model="reservation.time"
                                 type="time"
@@ -368,8 +405,8 @@
                                 <span>8 h</span>
                             </span>
                         </label>
-                        <label v-else-if="!reservation.allDay">
-                            Duración
+                        <label v-else-if="!reservation.allDay" class="reservation-field-row">
+                            <span class="reservation-field-label">Duración</span>
                             <select v-model.number="reservation.durationMinutes" required>
                                 <option
                                     v-if="!durationOptions.some((duration) => duration.minutes === reservation.durationMinutes)"
@@ -468,7 +505,7 @@
                             </template>
                         </dd>
                     </template>
-                    <template v-if="selectedEvent.owner">
+                    <template v-if="selectedEvent.owner && !selectedEvent.recipient">
                         <dt>Reservado por</dt>
                         <dd>
                             {{ selectedEvent.owner }}
@@ -567,6 +604,7 @@ const availabilityResults = ref([])
 const availabilityVisibleCount = ref(50)
 const selectedAvailabilitySlotKey = ref('')
 const reservationOpen = ref(false)
+const reservationModalPosition = ref({ x: 0, y: 0 })
 const savingReservation = ref(false)
 const reservationError = ref('')
 const reservationConflicts = ref([])
@@ -586,6 +624,7 @@ const reservation = ref({
     allDay: false,
 })
 const lastContinuousEndDate = ref(sessionStorage.getItem('reservas-last-continuous-end-date') || '')
+let reservationDrag = null
 const durationOptions = [
     { minutes: 30, label: '30m' },
     { minutes: 60, label: '1h' },
@@ -608,6 +647,7 @@ const savedDuration = Number(localStorage.getItem('reservas-last-duration-minute
 const lastReservationDuration = ref(
     isValidDuration(savedDuration) ? savedDuration : 60,
 )
+const previousReservationSubjects = ref(loadPreviousReservationSubjects())
 
 function isValidDuration(minutes) {
     return durationOptions.some((duration) => duration.minutes === minutes)
@@ -624,6 +664,46 @@ function normalizeDuration(minutes) {
 function formatDuration(minutes) {
     return durationOptions.find((duration) => duration.minutes === minutes)?.label
         ?? `${minutes} min`
+}
+
+function loadPreviousReservationSubjects() {
+    try {
+        const savedSubjects = localStorage.getItem('reservas-previous-subjects')
+        if (!savedSubjects) {
+            return []
+        }
+
+        const parsedSubjects = JSON.parse(savedSubjects)
+        if (!Array.isArray(parsedSubjects)) {
+            return []
+        }
+
+        return [...new Set(parsedSubjects.filter((subject) =>
+            typeof subject === 'string' && subject.trim() !== ''))].slice(0, 20)
+    } catch (error) {
+        console.error('No se pudo cargar el historial de materias.', error)
+        return []
+    }
+}
+
+function rememberReservationSubject(subject) {
+    const normalizedSubject = subject.trim()
+    if (!normalizedSubject) {
+        return
+    }
+
+    const subjects = [
+        normalizedSubject,
+        ...previousReservationSubjects.value.filter((previousSubject) =>
+            previousSubject.toLocaleLowerCase() !== normalizedSubject.toLocaleLowerCase()),
+    ].slice(0, 20)
+    previousReservationSubjects.value = subjects
+
+    try {
+        localStorage.setItem('reservas-previous-subjects', JSON.stringify(subjects))
+    } catch (error) {
+        console.error('No se pudo guardar el historial de materias.', error)
+    }
 }
 
 const weekdays = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
@@ -660,6 +740,9 @@ const availabilityHasMultipleDates = computed(() => {
     return Boolean(start && end
         && toLocalDateValue(start) !== toLocalDateValue(new Date(end.getTime() - 1)))
 })
+
+const selectedAvailabilitySlot = computed(() =>
+    availabilityResults.value.find((slot) => slot.key === selectedAvailabilitySlotKey.value) || null)
 
 const availabilityRoomGroups = computed(() => {
     const groups = new Map()
@@ -757,7 +840,7 @@ function handleDialogKeydown(event) {
     } else if (selectedEvent.value) {
         selectedEvent.value = null
     } else if (reservationOpen.value) {
-        reservationOpen.value = false
+        closeReservation()
     } else {
         return
     }
@@ -790,6 +873,11 @@ async function loadCalendars() {
     } else {
         selectedRoomKeys.value = selectedRoomKeys.value.filter((key) => availableRoomKeys.has(key))
     }
+}
+
+async function refreshCalendars() {
+    await loadCalendars()
+    calendar.value?.refresh()
 }
 
 function toggleRoomFilter(roomKey) {
@@ -859,8 +947,10 @@ function calculateAvailableSlots() {
     )
 
     for (const event of availabilityEvents.value) {
-        const busyEvents = busyEventsByRoom.get(event.roomKey)
-        if (!busyEvents) {
+        const busyEventsForRooms = event.isImported
+            ? [...busyEventsByRoom.values()]
+            : [busyEventsByRoom.get(event.roomKey)].filter(Boolean)
+        if (busyEventsForRooms.length === 0) {
             continue
         }
 
@@ -879,7 +969,9 @@ function calculateAvailableSlots() {
             }
         }
         if (eventEnd > eventStart) {
-            busyEvents.push({ start: eventStart, end: eventEnd })
+            for (const busyEvents of busyEventsForRooms) {
+                busyEvents.push({ start: eventStart, end: eventEnd })
+            }
         }
     }
 
@@ -950,11 +1042,6 @@ function selectAvailabilitySlot(slot) {
     selectedAvailabilitySlotKey.value = slot.key
 }
 
-function getSelectedAvailabilitySlot(roomKey) {
-    return availabilityResults.value.find((slot) =>
-        slot.key === selectedAvailabilitySlotKey.value && slot.roomKey === roomKey)
-}
-
 function formatAvailabilityDate(date) {
     return new Intl.DateTimeFormat('es', {
         day: '2-digit',
@@ -991,6 +1078,8 @@ function openReservationForRange({ start, end }) {
 }
 
 function openReservationForSelection(date, endDate = null) {
+    stopReservationDrag()
+    reservationModalPosition.value = { x: 0, y: 0 }
     const selectedDate = new Date(date)
     const time = new Date(selectedDate)
     if (endDate === null && time.getHours() === 0 && time.getMinutes() === 0) {
@@ -1034,6 +1123,8 @@ function openEditReservation() {
         return
     }
 
+    stopReservationDrag()
+    reservationModalPosition.value = { x: 0, y: 0 }
     const start = new Date(event.start)
     const end = event.end ? new Date(event.end) : new Date(start.getTime() + 60 * 60 * 1000)
     const isRoomReservation = isRoomCalendarEvent(event)
@@ -1067,10 +1158,66 @@ function openEditReservation() {
 }
 
 function closeReservation() {
+    stopReservationDrag()
     reservationOpen.value = false
     editingReservation.value = null
     reservationConflicts.value = []
     reservationError.value = ''
+}
+
+function startReservationDrag(event) {
+    if (event.button !== 0) {
+        return
+    }
+
+    const modal = event.currentTarget.closest('.reservation-modal')
+    if (!modal) {
+        return
+    }
+
+    stopReservationDrag()
+    const bounds = modal.getBoundingClientRect()
+    reservationDrag = {
+        pointerX: event.clientX,
+        pointerY: event.clientY,
+        positionX: reservationModalPosition.value.x,
+        positionY: reservationModalPosition.value.y,
+        left: bounds.left,
+        right: bounds.right,
+        top: bounds.top,
+        bottom: bounds.bottom,
+    }
+    event.preventDefault()
+    window.addEventListener('mousemove', moveReservationModal)
+    window.addEventListener('mouseup', stopReservationDrag)
+}
+
+function moveReservationModal(event) {
+    if (!reservationDrag) {
+        return
+    }
+
+    const margin = 12
+    const deltaX = event.clientX - reservationDrag.pointerX
+    const deltaY = event.clientY - reservationDrag.pointerY
+    const boundedDeltaX = Math.min(
+        Math.max(deltaX, margin - reservationDrag.left),
+        window.innerWidth - margin - reservationDrag.right,
+    )
+    const boundedDeltaY = Math.min(
+        Math.max(deltaY, margin - reservationDrag.top),
+        window.innerHeight - margin - reservationDrag.bottom,
+    )
+    reservationModalPosition.value = {
+        x: reservationDrag.positionX + boundedDeltaX,
+        y: reservationDrag.positionY + boundedDeltaY,
+    }
+}
+
+function stopReservationDrag() {
+    window.removeEventListener('mousemove', moveReservationModal)
+    window.removeEventListener('mouseup', stopReservationDrag)
+    reservationDrag = null
 }
 
 function updateReservationType() {
@@ -1153,6 +1300,8 @@ async function submitReservation() {
                 rememberReservationDuration(reservation.value.durationMinutes)
             }
         }
+        rememberReservationSubject(reservation.value.subject)
+        stopReservationDrag()
         reservationOpen.value = false
         editingReservation.value = null
         calendar.value?.refresh()
@@ -1278,6 +1427,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    stopReservationDrag()
     window.removeEventListener('keydown', handleDialogKeydown)
 })
 </script>
@@ -1537,6 +1687,15 @@ onUnmounted(() => {
     font-weight: 500;
 }
 
+.reservation-drag-handle {
+    cursor: move;
+    user-select: none;
+}
+
+.reservation-drag-handle:active {
+    cursor: grabbing;
+}
+
 .modal-close {
     position: absolute;
     top: 16px;
@@ -1566,6 +1725,27 @@ onUnmounted(() => {
     color: var(--calendar-text);
     font-size: 13px;
     font-weight: 600;
+}
+
+.reservation-modal label.reservation-field-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+}
+
+.reservation-field-label {
+    flex: 0 0 120px;
+}
+
+.reservation-modal label.reservation-field-row > input,
+.reservation-modal label.reservation-field-row > select {
+    width: auto;
+    min-width: 0;
+    flex: 1;
+}
+
+.date-fields > .reservation-field-row {
+    grid-column: 1 / -1;
 }
 
 .availability-context,
@@ -1664,15 +1844,8 @@ onUnmounted(() => {
     background: var(--calendar-blue);
 }
 
-.availability-room-book-button {
-    width: 100%;
-    margin-top: auto;
+.availability-submit-button {
     white-space: normal;
-}
-
-.availability-room-book-button:disabled {
-    cursor: not-allowed;
-    opacity: .6;
 }
 
 .availability-more-button {
@@ -1714,11 +1887,28 @@ onUnmounted(() => {
     grid-column: 1 / -1;
 }
 
+.reservation-modal label.duration-control {
+    display: grid;
+    grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 12px;
+}
+
 .duration-heading,
 .duration-limits {
     display: flex;
     align-items: center;
     justify-content: space-between;
+}
+
+.duration-heading {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.duration-control input[type="range"] {
+    grid-column: 2;
+    grid-row: 1;
 }
 
 .duration-heading output {
@@ -1728,6 +1918,8 @@ onUnmounted(() => {
 }
 
 .duration-limits {
+    grid-column: 2;
+    grid-row: 2;
     color: var(--calendar-muted);
     font-size: 11px;
     font-weight: 400;
