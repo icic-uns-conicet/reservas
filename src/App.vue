@@ -300,12 +300,27 @@
                         class="reservation-field-row"
                     >
                         <span class="reservation-field-label">Espacio</span>
-                        <select v-model="reservation.roomKey" required :disabled="Boolean(editingReservation)">
-                            <option disabled value="">Selecciona un espacio</option>
-                            <option v-for="room in rooms" :key="room.key" :value="room.key">
-                                {{ room.displayName }}
-                            </option>
-                        </select>
+                        <span class="room-select-control">
+                            <span
+                                class="room-select-color"
+                                :style="{ backgroundColor: getRoomColor(reservation.roomKey) }"
+                                aria-hidden="true"
+                            ></span>
+                            <select v-model="reservation.roomKey" required :disabled="Boolean(editingReservation)">
+                                <option disabled value="">Selecciona un espacio</option>
+                                <option
+                                    v-for="room in rooms"
+                                    :key="room.key"
+                                    :value="room.key"
+                                    :style="{
+                                        backgroundColor: room.color,
+                                        color: getRoomTextColor(room.color),
+                                    }"
+                                >
+                                    {{ room.displayName }}
+                                </option>
+                            </select>
+                        </span>
                     </label>
                     <label class="reservation-field-row">
                         <span class="reservation-field-label">
@@ -344,31 +359,51 @@
                     <p v-if="eligibleUsersError && canCreateRecurring && !editingReservation" class="form-error" role="alert">
                         {{ eligibleUsersError }}
                     </p>
-                    <label v-if="editingReservation">
-                        Fecha
-                        <input v-model="reservation.date" type="date" required>
-                    </label>
-                    <p v-else class="reservation-date">
-                        Fecha: <strong>{{ formatReservationDate(reservation.date) }}</strong>
-                    </p>
-                    <label
+                    <div
                         v-if="(!editingReservation || editingReservation.isRoomReservation)
                             && canCreateRecurring"
-                        class="reservation-field-row"
+                        class="reservation-type-field"
                     >
                         <span class="reservation-field-label">Tipo de reserva</span>
-                        <select v-model="reservation.reservationType" required @change="updateReservationType">
-                            <option value="punctual">Puntual</option>
-                            <option value="continuous">Semanal</option>
-                        </select>
-                    </label>
-                    <p
+                        <div class="reservation-type-slider" role="radiogroup" aria-label="Tipo de reserva">
+                            <label>
+                                <input
+                                    v-model="reservation.reservationType"
+                                    type="radio"
+                                    name="reservation-type"
+                                    value="punctual"
+                                    @change="updateReservationType"
+                                >
+                                <span>Puntual</span>
+                            </label>
+                            <label>
+                                <input
+                                    v-model="reservation.reservationType"
+                                    type="radio"
+                                    name="reservation-type"
+                                    value="continuous"
+                                    @change="updateReservationType"
+                                >
+                                <span>Semanal</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div
                         v-else-if="(!editingReservation || editingReservation.isRoomReservation)
                             && !canCreateRecurring"
                         class="reservation-type"
                     >
-                        Tipo de reserva: Puntual
-                    </p>
+                        <span class="reservation-field-label">Tipo de reserva</span>
+                        <strong>Puntual</strong>
+                    </div>
+                    <label v-if="editingReservation" class="reservation-date-field">
+                        <span class="reservation-field-label">Fecha</span>
+                        <input v-model="reservation.date" type="date" required>
+                    </label>
+                    <div v-else class="reservation-date">
+                        <span class="reservation-field-label">Fecha</span>
+                        <strong>{{ formatReservationDate(reservation.date) }}</strong>
+                    </div>
                     <div class="date-fields">
                         <label
                             v-if="editingReservation && !editingReservation.isRoomReservation"
@@ -659,6 +694,27 @@ function normalizeDuration(minutes) {
             ? duration.minutes
             : closest
     ), durationOptions[0].minutes)
+}
+
+function getRoomColor(roomKey) {
+    return rooms.value.find((room) => room.key === roomKey)?.color || '#4285f4'
+}
+
+function getRoomTextColor(color) {
+    const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color)
+    if (!hex) {
+        return '#1f1f1f'
+    }
+
+    let value = hex[1]
+    if (value.length === 3) {
+        value = value.split('').map((digit) => digit + digit).join('')
+    }
+    const red = Number.parseInt(value.slice(0, 2), 16)
+    const green = Number.parseInt(value.slice(2, 4), 16)
+    const blue = Number.parseInt(value.slice(4, 6), 16)
+    const luminance = (red * 299 + green * 587 + blue * 114) / 1000
+    return luminance < 145 ? '#ffffff' : '#1f1f1f'
 }
 
 function formatDuration(minutes) {
@@ -1653,6 +1709,7 @@ onUnmounted(() => {
     z-index: 10000;
     inset: 0;
     display: grid;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 24px;
     place-items: center;
@@ -1661,8 +1718,10 @@ onUnmounted(() => {
 
 .reservation-modal {
     position: relative;
+    box-sizing: border-box;
     width: min(100%, 520px);
     max-height: 100%;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 28px;
     border-radius: 14px;
@@ -1728,20 +1787,93 @@ onUnmounted(() => {
 }
 
 .reservation-modal label.reservation-field-row {
-    flex-direction: row;
-    align-items: center;
-    gap: 12px;
+    align-items: stretch;
 }
 
 .reservation-field-label {
-    flex: 0 0 120px;
+    display: block;
+    color: var(--calendar-text);
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .reservation-modal label.reservation-field-row > input,
 .reservation-modal label.reservation-field-row > select {
+    width: 100%;
+    min-width: 0;
+    flex: 1;
+}
+
+.room-select-control {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+.room-select-control .room-select-color {
+    width: 13px;
+    height: 13px;
+    flex: 0 0 13px;
+    border-radius: 50%;
+}
+
+.room-select-control select {
     width: auto;
     min-width: 0;
     flex: 1;
+}
+
+.reservation-type-field,
+.reservation-type,
+.reservation-date,
+.reservation-date-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.reservation-type-slider {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 3px;
+    border: 1px solid var(--calendar-border);
+    border-radius: 7px;
+    background: #f6f7f9;
+}
+
+.reservation-modal .reservation-type-slider label {
+    display: block;
+    gap: 0;
+    cursor: pointer;
+}
+
+.reservation-type-slider input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.reservation-type-slider label span {
+    display: block;
+    min-height: 34px;
+    padding: 8px 10px;
+    border-radius: 5px;
+    text-align: center;
+    color: var(--calendar-muted);
+    font-size: 13px;
+}
+
+.reservation-type-slider input:checked + span {
+    color: #174ea6;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(25 32 40 / 16%);
+}
+
+.reservation-type-slider input:focus-visible + span {
+    outline: 2px solid var(--calendar-blue);
+    outline-offset: 2px;
 }
 
 .date-fields > .reservation-field-row {
@@ -1889,8 +2021,8 @@ onUnmounted(() => {
 
 .reservation-modal label.duration-control {
     display: grid;
-    grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
     gap: 4px 12px;
 }
 
@@ -1907,8 +2039,8 @@ onUnmounted(() => {
 }
 
 .duration-control input[type="range"] {
-    grid-column: 2;
-    grid-row: 1;
+    grid-column: 1;
+    grid-row: 2;
 }
 
 .duration-heading output {
@@ -1918,8 +2050,8 @@ onUnmounted(() => {
 }
 
 .duration-limits {
-    grid-column: 2;
-    grid-row: 2;
+    grid-column: 1;
+    grid-row: 3;
     color: var(--calendar-muted);
     font-size: 11px;
     font-weight: 400;
@@ -1943,9 +2075,15 @@ onUnmounted(() => {
 }
 
 .reservation-type {
-    margin: -4px 0 0;
     color: var(--calendar-muted);
     font-size: 12px;
+}
+
+.reservation-type strong,
+.reservation-date strong {
+    color: var(--calendar-text);
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .form-error {
