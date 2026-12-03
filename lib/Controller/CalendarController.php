@@ -286,6 +286,7 @@ class CalendarController extends Controller
         ?string $lastOccurrenceDate = null,
         string $timeZone = 'UTC',
         string $forUser = '',
+        bool $skipAllDayConflicts = false,
     ): JSONResponse {
         $user = $this->userSession->getUser();
         if ($user === null) {
@@ -410,6 +411,32 @@ class CalendarController extends Controller
                 $durationMinutes,
                 $reservationType === 'continuous',
             );
+            $allDayConflictDates = array_values(array_unique(array_column(
+                array_filter($conflicts, static fn (array $conflict): bool => $conflict['allDay']),
+                'occurrenceDate',
+            )));
+            if ($reservationType === 'continuous' && $allDayConflictDates !== [] && !$skipAllDayConflicts) {
+                return new JSONResponse([
+                    'error' => 'La reserva semanal coincide con uno o más eventos de día completo.',
+                    'canSkipAllDayConflicts' => true,
+                    'conflicts' => array_map(static fn (array $conflict): array => [
+                        'subject' => $conflict['subject'],
+                        'owner' => $conflict['owner'],
+                        'ownerEmail' => $conflict['ownerEmail'],
+                        'start' => $conflict['start'],
+                        'end' => $conflict['end'],
+                        'allDay' => $conflict['allDay'],
+                        'occurrenceDate' => $conflict['occurrenceDate'],
+                    ], $conflicts),
+                ], Http::STATUS_CONFLICT);
+            }
+            if ($reservationType === 'continuous' && $skipAllDayConflicts && $allDayConflictDates !== []) {
+                $skippedDateLookup = array_fill_keys($allDayConflictDates, true);
+                $conflicts = array_values(array_filter(
+                    $conflicts,
+                    static fn (array $conflict): bool => !isset($skippedDateLookup[$conflict['occurrenceDate']]),
+                ));
+            }
             if ($conflicts !== []) {
                 $this->notifyExistingOwners($conflicts, $room->getDisplayName(), $subject);
 /*
@@ -430,6 +457,8 @@ class CalendarController extends Controller
                         'ownerEmail' => $conflict['ownerEmail'],
                         'start' => $conflict['start'],
                         'end' => $conflict['end'],
+                        'allDay' => $conflict['allDay'],
+                        'occurrenceDate' => $conflict['occurrenceDate'],
                     ], $conflicts),
                 ], Http::STATUS_CONFLICT);
             }
@@ -467,6 +496,16 @@ class CalendarController extends Controller
                             ->setTimezone(new DateTimeZone('UTC'))
                             ->format('Ymd\THis\Z'),
                     );
+                    if ($skipAllDayConflicts && $allDayConflictDates !== []) {
+                        $excludedStarts = array_map(
+                            static function (string $date) use ($startDate): DateTimeImmutable {
+                                [$year, $month, $day] = array_map('intval', explode('-', $date));
+                                return $startDate->setDate($year, $month, $day);
+                            },
+                            $allDayConflictDates,
+                        );
+                        $calendarData->VEVENT->add('EXDATE', $excludedStarts);
+                    }
                     $objectUri = $calendarData->VEVENT->UID->getValue() . '.ics';
                     $calendarData = $calendarData->serialize();
                 } else {
@@ -677,6 +716,8 @@ class CalendarController extends Controller
                         'ownerEmail' => $conflict['ownerEmail'],
                         'start' => $conflict['start'],
                         'end' => $conflict['end'],
+                        'allDay' => $conflict['allDay'],
+                        'occurrenceDate' => $conflict['occurrenceDate'],
                     ], $conflicts),
                 ], Http::STATUS_CONFLICT);
             }
@@ -1231,7 +1272,7 @@ $date = new DateTimeImmutable();
     }
 
     /**
-     * @return list<array{uid: string, subject: string, owner: string, start: string, end: string, organizer: string}>
+     * @return list<array{uid: string, subject: string, owner: string, start: string, end: string, organizer: string, allDay: bool, occurrenceDate: string}>
      */
 /*    private function findConflicts(
         IRoom $room,
@@ -1401,12 +1442,14 @@ $date = new DateTimeImmutable();
                 $overlaps = false;
                 $conflictStart = $eventStart;
                 $conflictEnd = $eventEnd;
+                $occurrenceDate = null;
 
                 foreach ($reservationSlots as [$slotStart, $slotEnd]) {
                     if ($freq === null) {
                         // Evento puntual: chequeo de superposición estándar
                         if ($slotStart < $eventEnd && $slotEnd > $eventStart) {
                             $overlaps = true;
+                            $occurrenceDate = $slotStart->format('Y-m-d');
                             break;
                         }
                         continue;
@@ -1446,6 +1489,7 @@ $date = new DateTimeImmutable();
 
                         if ($slotStart < $conflictEnd && $slotEnd > $conflictStart) {
                             $overlaps = true;
+                            $occurrenceDate = $slotStart->format('Y-m-d');
                             break;
                         }
                     }
@@ -1473,6 +1517,9 @@ $date = new DateTimeImmutable();
                     'start' => $conflictStart->format(DATE_ATOM),
                     'end' => $conflictEnd->format(DATE_ATOM),
                     'organizer' => $organizer,
+                    'allDay' => (bool)($object['allDay'] ?? false)
+                        || $this->isDateProperty($component['DTSTART'] ?? null),
+                    'occurrenceDate' => $occurrenceDate ?? $conflictStart->format('Y-m-d'),
                 ];
             }
         }

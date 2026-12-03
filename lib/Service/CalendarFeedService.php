@@ -400,6 +400,7 @@ class CalendarFeedService
                             ],
                             'conflict' => [
                                 'uid' => $id,
+                                'allDay' => $allDay,
                                 'objects' => [[
                                     'DTSTART' => DateTimeImmutable::createFromInterface($start),
                                     'DTEND' => DateTimeImmutable::createFromInterface($end),

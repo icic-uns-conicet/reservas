@@ -269,7 +269,12 @@
             </section>
         </main>
 
-        <div v-if="reservationOpen" class="modal-backdrop" @click.self="closeReservation">
+        <div
+            v-if="reservationOpen"
+            class="modal-backdrop"
+            :inert="reservationCanSkipAllDayConflicts"
+            @click.self="closeReservation"
+        >
             <section
                 class="reservation-modal"
                 role="dialog"
@@ -491,12 +496,15 @@
                             ? 'Se repetirá cada semana el mismo día hasta la fecha elegida.'
                             : 'Reserva puntual, sin repetición.' }}
                     </p>
-                    <p v-if="reservationError" class="form-error" role="alert">
+                    <p v-if="reservationError && !reservationCanSkipAllDayConflicts" class="form-error" role="alert">
                         {{ reservationError }}
                         <template v-for="(conflict, index) in reservationConflicts" :key="`${conflict.subject}-${index}`">
                             <template v-if="index === 0"> </template>
                             <template v-else>, </template>
                             {{ conflict.subject || 'Reserva existente' }}
+                            <template v-if="conflict.occurrenceDate">
+                                ({{ formatReservationDate(conflict.occurrenceDate) }}<template v-if="conflict.allDay">, todo el día</template>)
+                            </template>
                             <template v-if="conflict.owner">
                                 (
                                 <a v-if="conflict.ownerEmail" :href="`mailto:${conflict.ownerEmail}`">{{ conflict.owner }}</a>
@@ -514,6 +522,7 @@
                     <div class="modal-actions">
                         <button type="button" class="secondary-button" @click="closeReservation">Cancelar</button>
                         <button
+                            ref="reservationSubmitButton"
                             type="submit"
                             class="reserve-button"
                             :disabled="savingReservation || (!editingReservation && rooms.length === 0)"
@@ -523,6 +532,50 @@
                         </button>
                     </div>
                 </form>
+            </section>
+        </div>
+
+        <div v-if="reservationCanSkipAllDayConflicts" class="modal-backdrop conflict-confirmation-backdrop">
+            <section
+                ref="allDayConflictDialog"
+                class="conflict-confirmation"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="all-day-conflict-title"
+                aria-describedby="all-day-conflict-description"
+            >
+                <h2 id="all-day-conflict-title">Conflicto con eventos de día completo</h2>
+                <p id="all-day-conflict-description">
+                    Algunas fechas de la reserva semanal están ocupadas. Elige si quieres volver a editarla o reservarla
+                    omitiendo esas fechas.
+                </p>
+                <ul>
+                    <li
+                        v-for="(conflict, index) in reservationConflicts.filter((item) => item.allDay)"
+                        :key="`${conflict.subject}-${conflict.occurrenceDate}-${index}`"
+                    >
+                        {{ conflict.subject || 'Evento de día completo' }}:
+                        {{ formatReservationDate(conflict.occurrenceDate) }}
+                    </li>
+                </ul>
+                <div class="conflict-confirmation-actions">
+                    <button
+                        ref="continueEditingButton"
+                        type="button"
+                        class="secondary-button"
+                        @click="continueEditingReservation"
+                    >
+                        Seguir editando
+                    </button>
+                    <button
+                        type="button"
+                        class="reserve-button"
+                        :disabled="savingReservation"
+                        @click="reserveWithoutAllDayConflicts"
+                    >
+                        {{ savingReservation ? 'Reservando…' : 'Reservar los demás días' }}
+                    </button>
+                </div>
             </section>
         </div>
 
@@ -604,7 +657,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import Calendar from './components/Calendar.vue'
 import {
     createReservation,
@@ -643,6 +696,11 @@ const reservationModalPosition = ref({ x: 0, y: 0 })
 const savingReservation = ref(false)
 const reservationError = ref('')
 const reservationConflicts = ref([])
+const reservationCanSkipAllDayConflicts = ref(false)
+const reservationSkipAllDayConflicts = ref(false)
+const allDayConflictDialog = ref(null)
+const continueEditingButton = ref(null)
+const reservationSubmitButton = ref(null)
 const editingReservation = ref(null)
 const selectedEvent = ref(null)
 const deletingReservation = ref(false)
@@ -660,6 +718,16 @@ const reservation = ref({
 })
 const lastContinuousEndDate = ref(sessionStorage.getItem('reservas-last-continuous-end-date') || '')
 let reservationDrag = null
+
+watch(reservationCanSkipAllDayConflicts, async (isOpen) => {
+    await nextTick()
+    if (isOpen) {
+        continueEditingButton.value?.focus()
+    } else if (reservationOpen.value) {
+        reservationSubmitButton.value?.focus()
+    }
+})
+
 const durationOptions = [
     { minutes: 30, label: '30m' },
     { minutes: 60, label: '1h' },
@@ -887,6 +955,33 @@ function isRoomCalendarEvent(event) {
 }
 
 function handleDialogKeydown(event) {
+    if (reservationCanSkipAllDayConflicts.value) {
+        if (event.key === 'Escape') {
+            event.preventDefault()
+            return
+        }
+        if (event.key !== 'Tab') {
+            return
+        }
+
+        const buttons = allDayConflictDialog.value?.querySelectorAll('button:not(:disabled)')
+        if (!buttons?.length) {
+            event.preventDefault()
+            return
+        }
+        const firstButton = buttons[0]
+        const lastButton = buttons[buttons.length - 1]
+        const focusOutsideDialog = !allDayConflictDialog.value.contains(document.activeElement)
+        if (event.shiftKey && (document.activeElement === firstButton || focusOutsideDialog)) {
+            event.preventDefault()
+            lastButton.focus()
+        } else if (!event.shiftKey && (document.activeElement === lastButton || focusOutsideDialog)) {
+            event.preventDefault()
+            firstButton.focus()
+        }
+        return
+    }
+
     if (event.key !== 'Escape' || savingReservation.value || deletingReservation.value) {
         return
     }
@@ -1170,6 +1265,8 @@ function openReservationForSelection(date, endDate = null) {
     editingReservation.value = null
     reservationError.value = ''
     reservationConflicts.value = []
+    reservationCanSkipAllDayConflicts.value = false
+    reservationSkipAllDayConflicts.value = false
     reservationOpen.value = true
 }
 
@@ -1210,6 +1307,8 @@ function openEditReservation() {
     selectedEvent.value = null
     reservationError.value = ''
     reservationConflicts.value = []
+    reservationCanSkipAllDayConflicts.value = false
+    reservationSkipAllDayConflicts.value = false
     reservationOpen.value = true
 }
 
@@ -1217,6 +1316,8 @@ function closeReservation() {
     stopReservationDrag()
     reservationOpen.value = false
     editingReservation.value = null
+    reservationCanSkipAllDayConflicts.value = false
+    reservationSkipAllDayConflicts.value = false
     reservationConflicts.value = []
     reservationError.value = ''
 }
@@ -1315,6 +1416,18 @@ function isValidContinuousEndDate(endDate) {
         && weekdayOfDate(endDate) === weekdayOfDate(reservation.value.date)
 }
 
+function continueEditingReservation() {
+    reservationError.value = ''
+    reservationConflicts.value = []
+    reservationCanSkipAllDayConflicts.value = false
+    reservationSkipAllDayConflicts.value = false
+}
+
+function reserveWithoutAllDayConflicts() {
+    reservationSkipAllDayConflicts.value = true
+    submitReservation()
+}
+
 function weekdayOfDate(date) {
     const [year, month, day] = date.split('-').map(Number)
     return new Date(year, month - 1, day).getDay()
@@ -1336,6 +1449,7 @@ async function submitReservation() {
     savingReservation.value = true
     reservationError.value = ''
     reservationConflicts.value = []
+    reservationCanSkipAllDayConflicts.value = false
 
     try {
         const reservationData = {
@@ -1351,19 +1465,28 @@ async function submitReservation() {
                 objectUri: editingReservation.value.objectUri,
             })
         } else {
-            await createReservation(reservationData)
+            await createReservation({
+                ...reservationData,
+                skipAllDayConflicts: reservationSkipAllDayConflicts.value,
+            })
             if (!reservation.value.allDay) {
                 rememberReservationDuration(reservation.value.durationMinutes)
             }
         }
         rememberReservationSubject(reservation.value.subject)
+        reservationSkipAllDayConflicts.value = false
         stopReservationDrag()
         reservationOpen.value = false
         editingReservation.value = null
         calendar.value?.refresh()
     } catch (error) {
-        reservationConflicts.value = error.response?.data?.conflicts || []
-        reservationError.value = error.response?.data?.error || (editingReservation.value
+        const responseData = error.response?.data
+        reservationConflicts.value = responseData?.conflicts || []
+        reservationCanSkipAllDayConflicts.value = responseData?.canSkipAllDayConflicts === true
+        if (!reservationCanSkipAllDayConflicts.value) {
+            reservationSkipAllDayConflicts.value = false
+        }
+        reservationError.value = responseData?.error || (editingReservation.value
             ? 'No se pudo actualizar la reserva.'
             : 'No se pudo completar la reserva.')
     } finally {
@@ -1714,6 +1837,46 @@ onUnmounted(() => {
     padding: 24px;
     place-items: center;
     background: rgb(25 32 40 / 48%);
+}
+
+.conflict-confirmation-backdrop {
+    z-index: 10001;
+}
+
+.conflict-confirmation {
+    width: min(100%, 480px);
+    padding: 24px;
+    border-radius: 12px;
+    color: var(--calendar-text);
+    background: #fff;
+    box-shadow: 0 12px 48px rgb(0 0 0 / 24%);
+}
+
+.conflict-confirmation h2 {
+    margin: 0 0 12px;
+    font-size: 19px;
+    font-weight: 600;
+}
+
+.conflict-confirmation p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.conflict-confirmation ul {
+    margin: 0;
+    padding-left: 22px;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.conflict-confirmation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 20px;
 }
 
 .reservation-modal {

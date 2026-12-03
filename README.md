@@ -54,7 +54,10 @@ para una persona desde las hechas por otra.
 - Incluye un calendario miniatura para navegar rápidamente entre meses.
 - Los eventos propios y las reservas de los espacios se muestran en la misma
   vista.
-- Cada espacio tiene un color propio en la leyenda de espacios.
+- Cada espacio tiene un color propio en la leyenda; sus reservas usan ese mismo
+  color en el calendario.
+- Los eventos recurrentes se distinguen con un indicador. Al pasar sobre una
+  reserva se muestra quién la organizó o para quién fue hecha.
 - Se puede activar o desactivar individualmente cada sala para filtrar la agenda.
 - Al seleccionar un día se abre directamente la reserva con esa fecha.
 - Al seleccionar un intervalo en la agenda también se propone la hora y duración
@@ -63,6 +66,18 @@ para una persona desde las hechas por otra.
   al crear una reserva.
 - Se puede actualizar manualmente la lista de calendarios y espacios.
 
+## Calendarios públicos ICS
+
+Los administradores pueden importar calendarios públicos en formato ICS desde
+**Ajustes de administración > Reservas > Calendarios externos**, usando la URL
+pública HTTPS. Los eventos importados se muestran en la agenda y bloquean la
+reserva de todos los espacios durante sus intervalos.
+
+- La sincronización con el calendario de origen es manual.
+- Después de importar, sincronizar o quitar un calendario, hay que actualizar
+  los calendarios en Reservas para ver el cambio.
+- Se puede asignar un nombre al calendario al importarlo.
+
 ## Crear reservas
 
 Desde **Nueva reserva** o desde una selección del calendario se puede indicar:
@@ -70,7 +85,12 @@ Desde **Nueva reserva** o desde una selección del calendario se puede indicar:
 - Espacio.
 - Materia o título.
 - Fecha y hora.
-- Duración: 30 minutos, 1 hora o incrementos de media hora hasta 8 horas.
+- El selector de espacios muestra el color asociado a cada espacio, tanto en
+  las opciones como en el espacio seleccionado.
+- Duración: de 30 minutos a 8 horas, en incrementos de media hora. La última
+  duración usada se propone en futuras reservas.
+- Las materias usadas anteriormente se sugieren al escribir, y se conservan
+  localmente en el navegador.
 - Reserva puntual o período continuo semanal.
 - Último día de un período continuo, respetando el mismo día de la semana.
 
@@ -105,13 +125,16 @@ el período visible en el calendario.
 Antes de crear o modificar una reserva, la aplicación verifica puntualmente o
 semanalmente todos los intervalos afectados.
 
-Si existe una superposición:
+Si quedan superposiciones que no se excluyeron:
 
 - Se rechaza la reserva o actualización.
 - Se muestra la reserva existente y el nombre de su destinatario o creador.
 - El nombre se convierte en enlace de correo cuando hay una dirección válida.
 - Se envía una notificación Nextcloud a los organizadores de las reservas que
   ya ocupaban el intervalo.
+- Si una reserva semanal coincide con un evento de día completo, se informa qué
+  fechas están ocupadas y se puede seguir editando o reservar la serie omitiendo
+  esas fechas. Los demás conflictos siguen impidiendo la reserva.
 
 ## Detalles, edición y eliminación
 
@@ -121,5 +144,7 @@ correo electrónico, espacio, tipo, fecha y hora.
 - Las reservas puntuales pueden editarse desde su detalle.
 - Las reservas semanales muestran hasta qué fecha se repiten.
 - Las modificaciones de una serie continua se aplican a toda la serie.
+- Los eventos personales de día completo se pueden editar como eventos de todo
+  el día.
 - Solo quien creó una reserva puede eliminarla.
 - Eliminar una reserva semanal elimina toda la serie.
