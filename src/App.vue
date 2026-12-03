@@ -426,7 +426,11 @@
                                 required
                             >
                         </label>
-                        <label v-if="!reservation.allDay && !editingReservation" class="duration-control">
+                        <label
+                            v-if="!reservation.allDay
+                                && (!editingReservation || editingReservation.isRoomReservation)"
+                            class="duration-control"
+                        >
                             <span class="duration-heading">
                                 Duración
                                 <output>{{ formatDuration(reservation.durationMinutes) }}</output>
@@ -445,7 +449,12 @@
                                 <span>8 h</span>
                             </span>
                         </label>
-                        <label v-else-if="!reservation.allDay" class="reservation-field-row">
+                        <label
+                            v-else-if="!reservation.allDay
+                                && editingReservation
+                                && !editingReservation.isRoomReservation"
+                            class="reservation-field-row"
+                        >
                             <span class="reservation-field-label">Duración</span>
                             <select v-model.number="reservation.durationMinutes" required>
                                 <option
