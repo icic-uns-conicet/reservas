@@ -317,10 +317,6 @@
                                     v-for="room in rooms"
                                     :key="room.key"
                                     :value="room.key"
-                                    :style="{
-                                        backgroundColor: room.color,
-                                        color: getRoomTextColor(room.color),
-                                    }"
                                 >
                                     {{ room.displayName }}
                                 </option>
@@ -775,23 +771,6 @@ function normalizeDuration(minutes) {
 
 function getRoomColor(roomKey) {
     return rooms.value.find((room) => room.key === roomKey)?.color || '#4285f4'
-}
-
-function getRoomTextColor(color) {
-    const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color)
-    if (!hex) {
-        return '#1f1f1f'
-    }
-
-    let value = hex[1]
-    if (value.length === 3) {
-        value = value.split('').map((digit) => digit + digit).join('')
-    }
-    const red = Number.parseInt(value.slice(0, 2), 16)
-    const green = Number.parseInt(value.slice(2, 4), 16)
-    const blue = Number.parseInt(value.slice(4, 6), 16)
-    const luminance = (red * 299 + green * 587 + blue * 114) / 1000
-    return luminance < 145 ? '#ffffff' : '#1f1f1f'
 }
 
 function formatDuration(minutes) {
